@@ -110,22 +110,20 @@ print dialog, or change the queue default: `sudo lpadmin -p Zicox_CC4_BT -o zcMe
 Paper sits against the left side of the paper bay. The driver left-aligns from dot 0 of the print head,
 so no offset is needed. All paper is treated as continuous by default.
 
-Special sizes (width × height, at the top of the list):
+Fixed-length sizes (width × height, at the top of the list), named `<width>x<height>mm`, e.g. `50x25mm`,
+`80x125mm`, `100x150mm`:
 
-| Name | Size |
+| | Values |
 |---|---|
-| `50x25mm` | 50 × 25 mm |
-| `50x30mm` | 50 × 30 mm |
-| `50x80mm` | 50 × 80 mm |
-| `50x100mm` | 50 × 100 mm (2″×4″) |
-| `100x50mm` | 100 × 50 mm (4″×2″) |
-| `100x100mm` | 100 × 100 mm (4″×4″) |
-| `100x150mm` | 100 × 150 mm (4″×6″) |
+| Width | 50, 60, 70, 80, 90, 100 mm (10 mm steps) |
+| Height | 25, 50, 75, 100, 125, 150, 175, 200 mm (25 mm steps) |
+
+That is 48 sizes. Sizes that match whole inches also show them, e.g. `50x100mm` (2″×4″), `100x150mm` (4″×6″).
 
 Continuous rolls, by width only, 50–100 mm in 5 mm steps: `Roll50mm` (2″), `Roll55mm`, `Roll60mm` …
-`Roll75mm` (3″) … `Roll100mm` (4″). **The default is `Roll100mm`.** The page is 200 mm long; the blank
+`Roll75mm` (3″) … `Roll100mm` (4″). **The default is `Roll100mm`.** The page is 300 mm long; the blank
 top and bottom are trimmed, so the printout is only as long as its content (plus the 3 mm feed).
-Special sizes always print at their full length.
+Fixed-length sizes always print at their full length.
 
 Examples:
 ```bash
@@ -271,21 +269,18 @@ make
 
 纸张靠纸仓最左侧放置，驱动从打印头第 0 点开始左对齐，不需要偏移。默认所有纸都按连续纸打印。
 
-特殊尺寸（宽 × 高，列表开头）：
+定长尺寸（宽 × 高，列表开头），名称为 `<宽>x<高>mm`，如 `50x25mm`、`80x125mm`、`100x150mm`：
 
-| 名称 | 尺寸 |
+| | 取值 |
 |---|---|
-| `50x25mm` | 50 × 25 mm |
-| `50x30mm` | 50 × 30 mm |
-| `50x80mm` | 50 × 80 mm |
-| `50x100mm` | 50 × 100 mm (2″×4″) |
-| `100x50mm` | 100 × 50 mm (4″×2″) |
-| `100x100mm` | 100 × 100 mm (4″×4″) |
-| `100x150mm` | 100 × 150 mm (4″×6″) |
+| 宽 | 50、60、70、80、90、100 mm（每 10mm 一档） |
+| 高 | 25、50、75、100、125、150、175、200 mm（每 25mm 一档） |
+
+共 48 种。正好是整英寸的尺寸会同时标出英寸，如 `50x100mm` (2″×4″)、`100x150mm` (4″×6″)。
 
 连续纸（只按宽度区分，50–100mm 每 5mm 一档）：`Roll50mm` (2″)、`Roll55mm`、`Roll60mm` … `Roll75mm` (3″) …
-`Roll100mm` (4″)，**默认 `Roll100mm`**。页面长 200mm，打印时自动裁掉顶部和底部空白，
-内容多长就出多长的纸（再加默认 3mm 走纸）；特殊尺寸则按固定长度出纸。
+`Roll100mm` (4″)，**默认 `Roll100mm`**。页面长 300mm，打印时自动裁掉顶部和底部空白，
+内容多长就出多长的纸（再加默认 3mm 走纸）；定长尺寸则按固定长度出纸。
 
 命令行示例：
 ```bash

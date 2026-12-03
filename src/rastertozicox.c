@@ -252,7 +252,7 @@ static void emit_page(const cups_page_header2_t *h, page_t *pg)
   }
 
   /* Width-only roll sizes also drop the blank top (apps may place content anywhere on the
-   * 200 mm page), keeping 1 mm; the label is as long as its content. */
+   * 300 mm page), keeping 1 mm; the label is as long as its content. */
   unsigned top = 0;
   if (h->cupsInteger[10] == 1 && media == 0) {
     while (top < height && row_blank(pg, top)) top++;

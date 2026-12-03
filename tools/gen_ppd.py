@@ -4,23 +4,26 @@
 FILTER = "/Library/Printers/Zicox/Filter/rastertozicox"
 DPI = 203
 
-ROLL_LEN = 200  # page length (mm) for width-only roll sizes; the blank tail is trimmed automatically
+ROLL_LEN = 300  # page length (mm) for width-only roll sizes; the blank tail is trimmed automatically.
+# Must differ from every fixed height, or CUPS merges the roll with the fixed size of the same dimensions.
 INCH = {50: "2", 75: "3", 100: "4", 150: "6"}  # nominal inch marks (50 mm = 2 in, ...)
 
-# Special sizes first (width x height, width = across the print head), as requested:
-SPECIAL = [(50, 25), (50, 30), (50, 80), (50, 100, True), (100, 50, True), (100, 100, True), (100, 150, True)]
+# Fixed-length sizes first (width x height, width = across the print head):
+# widths 50-100 mm in 10 mm steps, heights 25-200 mm in 25 mm steps.
+FIXED_WIDTHS = range(50, 101, 10)
+FIXED_HEIGHTS = range(25, 201, 25)
 
 
 def build_sizes():
     """[(keyword, width_mm, height_mm, english, chinese, is_roll)]"""
     sizes = []
-    for item in SPECIAL:
-        w, h = item[0], item[1]
-        en = zh = "%d x %d mm" % (w, h)
-        if len(item) > 2:
-            en += " (%sx%s in)" % (INCH[w], INCH[h])
-            zh += " (%s\u2033\u00d7%s\u2033)" % (INCH[w], INCH[h])
-        sizes.append(("%dx%dmm" % (w, h), w, h, en, zh, False))
+    for w in FIXED_WIDTHS:
+        for h in FIXED_HEIGHTS:
+            en = zh = "%d x %d mm" % (w, h)
+            if w in INCH and h in INCH:
+                en += " (%sx%s in)" % (INCH[w], INCH[h])
+                zh += " (%s\u2033\u00d7%s\u2033)" % (INCH[w], INCH[h])
+            sizes.append(("%dx%dmm" % (w, h), w, h, en, zh, False))
     for w in range(50, 101, 5):
         mark_en = " (%s in)" % INCH[w] if w in INCH else ""
         mark_zh = " (%s\u2033)" % INCH[w] if w in INCH else ""
