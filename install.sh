@@ -38,12 +38,13 @@ PPD_DIR=/Library/Printers/PPDs/Contents/Resources
 PPD="$PPD_DIR/Zicox_CC4.ppd"
 APP="$PREFIX/ZicoxBluetooth.app"
 AGENT=/Library/LaunchAgents/com.zicox.btrelay.plist
-BT_PORT=9101
+BT_PORT=9101   # must match packaging/com.zicox.btrelay.plist
 CTL_PORT=9102
 
 echo "==> Installing files"
 install -d -o root -g wheel -m 755 "$PREFIX/Filter" "$PPD_DIR" /usr/local/bin
 install -o root -g wheel -m 755 build/rastertozicox "$PREFIX/Filter/rastertozicox"
+rm -f /usr/local/bin/zicoxctl  # may be a link left by the .pkg installer
 install -o root -g wheel -m 755 build/zicoxctl /usr/local/bin/zicoxctl
 install -o root -g wheel -m 644 ppd/Zicox_CC4.ppd "$PPD"
 rm -rf "$APP" "$PREFIX/bin"
@@ -80,29 +81,8 @@ if [ "$DO_BT" = 1 ]; then
   launchctl bootout system/com.zicox.btrelay 2>/dev/null || true
   rm -f /Library/LaunchDaemons/com.zicox.btrelay.plist
 
-  cat > "$AGENT" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.zicox.btrelay</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>$APP/Contents/MacOS/zicox-btrelay</string>
-    <string>-p</string><string>$BT_PORT</string>
-    <string>-P</string><string>$CTL_PORT</string>
-    <string>-s</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>LimitLoadToSessionType</key><string>Aqua</string>
-  <key>StandardErrorPath</key><string>/tmp/zicox-btrelay.log</string>
-</dict>
-</plist>
-PLIST
+  install -m 644 packaging/com.zicox.btrelay.plist "$AGENT"
   chown root:wheel "$AGENT"
-  chmod 644 "$AGENT"
 
   CONSOLE_USER=$(stat -f %Su /dev/console)
   if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ]; then

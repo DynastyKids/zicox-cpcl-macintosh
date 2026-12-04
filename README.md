@@ -35,18 +35,58 @@ Android SDK and verified on a real CC4.
 | `src/zicox-btrelay.m` | Bluetooth relay (`ZicoxBluetooth.app`): `127.0.0.1:9101/9102` ⇄ IOBluetooth RFCOMM (SPP) |
 | `src/zicoxctl.c` | Command-line tool: status, serial number, self-test, feed, raw send, text with built-in printer fonts |
 | `tools/cpcl_preview.py` | Renders a CPCL job to PNG so output can be checked without printing |
+| `packaging/` | Builds the `.pkg` installer (part of `make`): install scripts, LaunchAgent, installer pages |
 
 ### Requirements
 
-* macOS 11 or later (Apple silicon or Intel)
-* Xcode Command Line Tools (provides `cc`, `make`, `python3`): `xcode-select --install`
+**To build (`make`)**
 
-### Install
+| Dependency | Provides | How to get it |
+|---|---|---|
+| macOS 11 or later, Apple silicon or Intel | | |
+| Xcode Command Line Tools (or full Xcode) | `cc` (clang), `make`, `python3`, and the macOS SDK: CUPS, zlib, iconv, Foundation, IOBluetooth | `xcode-select --install` |
+| Tools built into macOS | `codesign`, `pkgbuild`, `productbuild`, `pkgutil`, `mkbom`, `lsbom`, `plutil`, `PlistBuddy`, `ditto`, `cpio`, `gzip`, `xattr` | nothing to install |
+
+Nothing else is needed: no Homebrew, no pip packages, no third-party libraries (the Python scripts use
+only the standard library). The driver is built for both Apple silicon and Intel, so one build works on
+any Mac. To check that the Command Line Tools are installed, run `xcode-select -p`; it prints a folder
+such as `/Library/Developer/CommandLineTools`. (`/usr/bin/python3` exists on every Mac, but without the
+Command Line Tools it only offers to install them.)
+
+Optional: an Apple *Developer ID Installer* certificate, only for signing the package
+(see [Installer package](#installer-package-pkg)).
+
+**To install and print**
+
+* macOS 11 or later, Apple silicon or Intel. A Mac that installs the `.pkg` needs nothing else: the
+  printing system (CUPS) is part of macOS. `./install.sh` needs the build output above.
+* An administrator password (the driver is installed in `/Library`).
+* A Zicox CC4 printer, connected by USB cable, paired over Bluetooth (the Mac needs Bluetooth), or on
+  the same network for Wi-Fi.
+
+### Build
+
+In Terminal, in the project's root folder:
 
 ```bash
 git clone https://github.com/DynastyKids/zicox-cpcl-macintosh.git
 cd zicox-cpcl-macintosh
 make
+```
+
+`make` compiles the driver and also packs it into an installer package, `build/ZicoxCC4-1.0.pkg`.
+Then install it in either of two ways:
+
+* **Installer package**: double-click `build/ZicoxCC4-1.0.pkg` (Finder: `open build`), or copy it to
+  any other Mac and double-click it there; that Mac does not need Xcode tools. See
+  [Installer package](#installer-package-pkg).
+* **Install script**: `./install.sh` (asks for the administrator password); it can also add a Wi-Fi queue.
+
+`make driver` builds only the driver without the package; `make clean` deletes all build output.
+
+### Install script
+
+```bash
 ./install.sh                 # asks for the administrator password
 ```
 
@@ -63,6 +103,26 @@ Queues created:
 * `Zicox_CC4_USB` — USB (`usb://Zicox/CC4?serial=…`, detected automatically)
 * `Zicox_CC4_BT` — Bluetooth (`socket://127.0.0.1:9101`, through the relay)
 * `Zicox_CC4_WiFi` — only with `--wifi <IP>` (raw TCP port 9100)
+
+### Installer package (.pkg)
+
+`make` builds `build/ZicoxCC4-1.0.pkg` (rebuilt only when something has changed; `make pkg` always
+rebuilds it). Double-click it, or copy it to another Mac first. It installs the same files and creates
+the USB queue (if the printer is connected and switched on) and the Bluetooth queue, as `./install.sh`
+does. Differences:
+
+* `zicoxctl` is installed in `/Library/Printers/Zicox/bin/`, with a link in `/usr/local/bin/`.
+* It cannot ask for an IP address, so it adds no Wi-Fi queue. Add one afterwards:
+  `sudo lpadmin -p Zicox_CC4_WiFi -E -v socket://<IP>:9100 -P /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd -o zcCompress=On`
+* Installing over an earlier version keeps existing queues and their settings; only their PPD is updated.
+* Uninstall with `sudo /Library/Printers/Zicox/uninstall.sh`.
+
+The package is **not signed** by default, so on another Mac Gatekeeper blocks it the first time
+("cannot verify the developer"). Open System Settings → Privacy & Security and click **Open Anyway**, or
+install from Terminal: `sudo installer -pkg ZicoxCC4-1.0.pkg -target /`. With an Apple Developer ID
+Installer certificate you can sign it: `make pkg SIGN_ID="Developer ID Installer: Name (TEAMID)"`
+(and notarize it with `xcrun notarytool` so it opens without warnings). The version number comes from
+`CFBundleShortVersionString` in `src/Info.plist`.
 
 ### Bluetooth
 
@@ -198,18 +258,53 @@ cupsctl --debug-logging; tail -f /var/log/cups/error_log
 | `src/zicox-btrelay.m` | 蓝牙中继（`ZicoxBluetooth.app`）：`127.0.0.1:9101/9102` ⇄ IOBluetooth RFCOMM（SPP） |
 | `src/zicoxctl.c` | 命令行工具：查状态、序列号、自检、走纸、发送原始指令、用打印机内置字库打字 |
 | `tools/cpcl_preview.py` | 把 CPCL 作业渲染成 PNG，不耗纸即可检查输出 |
+| `packaging/` | 生成 `.pkg` 安装包（`make` 时一并生成）：安装脚本、LaunchAgent、安装器页面 |
 
-### 系统要求
+### 系统要求与依赖
 
-* macOS 11 或更新版本（Apple 芯片或 Intel）
-* Xcode 命令行工具（提供 `cc`、`make`、`python3`）：`xcode-select --install`
+**编译（`make`）需要**
 
-### 安装
+| 依赖 | 提供 | 获取方式 |
+|---|---|---|
+| macOS 11 或更新版本，Apple 芯片或 Intel | | |
+| Xcode 命令行工具（或完整的 Xcode） | `cc`（clang）、`make`、`python3`，以及 macOS SDK：CUPS、zlib、iconv、Foundation、IOBluetooth | `xcode-select --install` |
+| macOS 自带的工具 | `codesign`、`pkgbuild`、`productbuild`、`pkgutil`、`mkbom`、`lsbom`、`plutil`、`PlistBuddy`、`ditto`、`cpio`、`gzip`、`xattr` | 无需安装 |
+
+除此之外不需要任何东西：不需要 Homebrew、pip 包或第三方库（Python 脚本只用标准库）。
+驱动同时编译 Apple 芯片和 Intel 两种架构，一次编译可用于任何 Mac。
+检查命令行工具是否已安装：运行 `xcode-select -p`，会显示类似 `/Library/Developer/CommandLineTools` 的路径。
+（每台 Mac 都有 `/usr/bin/python3`，但没装命令行工具时它只会提示安装。）
+
+可选：Apple *Developer ID Installer* 证书，仅用于给安装包签名（见[安装包](#安装包pkg)）。
+
+**安装和打印需要**
+
+* macOS 11 或更新版本，Apple 芯片或 Intel。用 `.pkg` 安装的 Mac 不需要其他东西，打印系统（CUPS）是 macOS 自带的。
+  `./install.sh` 则需要先按上面的要求编译。
+* 管理员密码（驱动安装在 `/Library` 下）。
+* Zicox CC4 打印机：用 USB 线连接、通过蓝牙配对（Mac 需有蓝牙），或用 Wi-Fi 时与 Mac 在同一网络。
+
+### 编译
+
+在终端中进入项目根目录执行：
 
 ```bash
 git clone https://github.com/DynastyKids/zicox-cpcl-macintosh.git
 cd zicox-cpcl-macintosh
 make
+```
+
+`make` 会编译驱动，并同时打包成安装包 `build/ZicoxCC4-1.0.pkg`。之后任选一种方式安装：
+
+* **安装包**：双击 `build/ZicoxCC4-1.0.pkg`（可用 `open build` 在访达中打开），也可以拷到其他 Mac 上双击安装，
+  那台 Mac 不需要装 Xcode 工具。详见[安装包](#安装包pkg)。
+* **安装脚本**：`./install.sh`（会请求管理员密码），还可以同时添加 Wi-Fi 队列。
+
+只编译驱动、不打包：`make driver`；删除所有编译结果：`make clean`。
+
+### 安装脚本
+
+```bash
 ./install.sh                 # 会请求管理员密码
 ```
 
@@ -225,6 +320,23 @@ make
 * `Zicox_CC4_USB` — USB（自动识别 `usb://Zicox/CC4?serial=…`）
 * `Zicox_CC4_BT` — 蓝牙（`socket://127.0.0.1:9101`，经中继转发）
 * `Zicox_CC4_WiFi` — 仅在 `--wifi <IP>` 时创建（裸 TCP 9100）
+
+### 安装包（.pkg）
+
+`make` 会生成 `build/ZicoxCC4-1.0.pkg`（只在有改动时重新打包；`make pkg` 则总是重新打包）。
+直接双击安装，或先拷到其他 Mac 上再双击。安装的文件和 `./install.sh` 相同，并会创建 USB 队列
+（打印机已连接并开机时）和蓝牙队列。不同之处：
+
+* `zicoxctl` 装在 `/Library/Printers/Zicox/bin/`，并在 `/usr/local/bin/` 建立链接。
+* 安装包无法询问 IP 地址，因此不会创建 Wi-Fi 队列，请安装后自行添加：
+  `sudo lpadmin -p Zicox_CC4_WiFi -E -v socket://<IP>:9100 -P /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd -o zcCompress=On`
+* 覆盖安装旧版本时会保留已有队列及其设置，只更新 PPD。
+* 卸载：`sudo /Library/Printers/Zicox/uninstall.sh`
+
+安装包默认**未签名**，在其他 Mac 上首次打开会被“门禁”（Gatekeeper）拦截（“无法验证开发者”）。
+请到“系统设置 → 隐私与安全性”点击**仍要打开**，或在终端安装：`sudo installer -pkg ZicoxCC4-1.0.pkg -target /`。
+如有 Apple Developer ID Installer 证书，可以签名：`make pkg SIGN_ID="Developer ID Installer: Name (TEAMID)"`
+（再用 `xcrun notarytool` 公证，打开时就不会有警告）。版本号取自 `src/Info.plist` 的 `CFBundleShortVersionString`。
 
 ### 蓝牙
 

@@ -18,4 +18,5 @@ rm -f /Library/LaunchAgents/com.zicox.btrelay.plist /Library/LaunchDaemons/com.z
 rm -rf /Library/Printers/Zicox
 rm -f /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd
 rm -f /usr/local/bin/zicoxctl
+pkgutil --forget com.zicox.cc4.driver >/dev/null 2>&1  # receipt of the .pkg installer, if used
 echo "Zicox CC4 driver removed."
