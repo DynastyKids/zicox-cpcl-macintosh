@@ -29,7 +29,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd; do
+for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd \
+         build/ZicoxPaper.prefPane/Contents/MacOS/ZicoxPaper; do
   [ -f "$f" ] || { echo "missing $f - run 'make' first" >&2; exit 1; }
 done
 
@@ -37,27 +38,41 @@ PREFIX=/Library/Printers/Zicox
 PPD_DIR=/Library/Printers/PPDs/Contents/Resources
 PPD="$PPD_DIR/Zicox_CC4.ppd"
 APP="$PREFIX/ZicoxBluetooth.app"
+PANE=/Library/PreferencePanes/ZicoxPaper.prefPane
 AGENT=/Library/LaunchAgents/com.zicox.btrelay.plist
-BT_PORT=9101
+BT_PORT=9101   # must match packaging/com.zicox.btrelay.plist
 CTL_PORT=9102
 
 echo "==> Installing files"
 install -d -o root -g wheel -m 755 "$PREFIX/Filter" "$PPD_DIR" /usr/local/bin
 install -o root -g wheel -m 755 build/rastertozicox "$PREFIX/Filter/rastertozicox"
+rm -f /usr/local/bin/zicoxctl  # may be a link left by the .pkg installer
 install -o root -g wheel -m 755 build/zicoxctl /usr/local/bin/zicoxctl
 install -o root -g wheel -m 644 ppd/Zicox_CC4.ppd "$PPD"
 rm -rf "$APP" "$PREFIX/bin"
 ditto build/ZicoxBluetooth.app "$APP"
 chown -R root:wheel "$APP"
-xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" 2>/dev/null || true
+rm -rf "$PANE"
+ditto build/ZicoxPaper.prefPane "$PANE"   # "Thermal Paper" in System Settings
+chown -R root:wheel "$PANE"
+xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" "$PANE" 2>/dev/null || true
 
-add_queue() { # name description location uri [extra lpadmin options...]
+add_queue() { # name description location uri [extra lpadmin options for a new queue...]
   echo "==> Queue $1 -> $4"
   local name="$1" desc="$2" loc="$3" uri="$4"
   shift 4
-  lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
-          -o printer-error-policy=retry-job -o printer-is-shared=false \
-          -o zcMediaTracking=Continuous "$@"
+  if [ -f "/etc/cups/ppd/$name.ppd" ]; then
+    # Existing queue: keep its defaults and the user's paper sizes (Thermal Paper pane).
+    local merged
+    merged=$(mktemp /tmp/zicox-XXXXXX)
+    build/zicoxctl paper merge "/etc/cups/ppd/$name.ppd" "$PPD" "$merged"
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$merged" -E
+    rm -f "$merged"
+  else
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
+            -o printer-error-policy=retry-job -o printer-is-shared=false \
+            -o zcMediaTracking=Continuous "$@"
+  fi
   cupsenable "$name" 2>/dev/null || true
   cupsaccept "$name" 2>/dev/null || true
 }
@@ -80,29 +95,8 @@ if [ "$DO_BT" = 1 ]; then
   launchctl bootout system/com.zicox.btrelay 2>/dev/null || true
   rm -f /Library/LaunchDaemons/com.zicox.btrelay.plist
 
-  cat > "$AGENT" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.zicox.btrelay</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>$APP/Contents/MacOS/zicox-btrelay</string>
-    <string>-p</string><string>$BT_PORT</string>
-    <string>-P</string><string>$CTL_PORT</string>
-    <string>-s</string>
-  </array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>LimitLoadToSessionType</key><string>Aqua</string>
-  <key>StandardErrorPath</key><string>/tmp/zicox-btrelay.log</string>
-</dict>
-</plist>
-PLIST
+  install -m 644 packaging/com.zicox.btrelay.plist "$AGENT"
   chown root:wheel "$AGENT"
-  chmod 644 "$AGENT"
 
   CONSOLE_USER=$(stat -f %Su /dev/console)
   if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ]; then

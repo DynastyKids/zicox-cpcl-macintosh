@@ -1,0 +1,72 @@
+#!/bin/bash
+# Runs as root after the payload is installed ($3 = target volume): link zicoxctl, start the
+# Bluetooth relay for the logged-in user and create the print queues, as install.sh does.
+# Errors here are logged (/var/log/install.log) but do not fail the installation.
+set -u
+
+if [ "${3:-/}" != "/" ]; then
+  echo "Zicox: not installing to the startup disk; skipping queue setup"
+  exit 0
+fi
+
+PREFIX=/Library/Printers/Zicox
+PPD=/Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd
+AGENT=/Library/LaunchAgents/com.zicox.btrelay.plist
+BT_PORT=9101
+
+# zicoxctl lives in the package's own folder (so the package never touches /usr/local/bin's
+# ownership, which Homebrew relies on); /usr/local/bin gets a link.
+mkdir -p /usr/local/bin
+ln -sf "$PREFIX/bin/zicoxctl" /usr/local/bin/zicoxctl
+
+add_queue() { # name description location uri [extra lpadmin options...]
+  local name="$1" desc="$2" loc="$3" uri="$4"
+  shift 4
+  if lpstat -v "$name" >/dev/null 2>&1; then
+    # Upgrade: install the new PPD with the queue's defaults and the user's own paper sizes
+    # (Thermal Paper pane / zicoxctl paper) carried over; lpadmin -P alone would reset them.
+    echo "Zicox: updating queue $name"
+    local merged
+    merged=$(mktemp /tmp/zicox-XXXXXX)
+    if [ -f "/etc/cups/ppd/$name.ppd" ] &&
+       "$PREFIX/bin/zicoxctl" paper merge "/etc/cups/ppd/$name.ppd" "$PPD" "$merged"; then
+      lpadmin -p "$name" -P "$merged" || echo "Zicox: could not update $name"
+    else
+      lpadmin -p "$name" -P "$PPD" || echo "Zicox: could not update $name"
+    fi
+    rm -f "$merged"
+  else
+    echo "Zicox: adding queue $name -> $uri"
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
+            -o printer-error-policy=retry-job -o printer-is-shared=false \
+            -o zcMediaTracking=Continuous "$@" || { echo "Zicox: could not add $name"; return; }
+  fi
+  cupsenable "$name" 2>/dev/null || true
+  cupsaccept "$name" 2>/dev/null || true
+}
+
+# USB: only if the printer is connected now or a USB queue was set up before.
+USB_URI=$(lpinfo --include-schemes usb -v 2>/dev/null | awk '/usb:\/\/Zicox\/CC4/ {print $2; exit}')
+[ -n "$USB_URI" ] || USB_URI=$(lpstat -v 2>/dev/null | grep -o 'usb://Zicox/CC4[^ ]*' | head -1)
+if [ -n "$USB_URI" ]; then
+  add_queue Zicox_CC4_USB "Zicox CC4 (USB)" "USB" "$USB_URI"
+else
+  echo "Zicox: CC4 not found on USB; no USB queue added"
+fi
+
+# Bluetooth relay (LaunchAgent in the user's session) and queue. GZIP verified over Bluetooth.
+CONSOLE_USER=$(stat -f %Su /dev/console)
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ]; then
+  launchctl bootstrap "gui/$(id -u "$CONSOLE_USER")" "$AGENT" || echo "Zicox: could not start the Bluetooth relay"
+else
+  echo "Zicox: no user logged in; the Bluetooth relay starts at the next login"
+fi
+add_queue Zicox_CC4_BT "Zicox CC4 (Bluetooth)" "Bluetooth" "socket://127.0.0.1:$BT_PORT" -o zcCompress=On
+
+# The package cannot ask for the printer's IP, so it adds no Wi-Fi queue; one made earlier
+# (install.sh --wifi, or lpadmin) gets the new PPD.
+if lpstat -v Zicox_CC4_WiFi >/dev/null 2>&1; then
+  add_queue Zicox_CC4_WiFi "" "" ""
+fi
+
+exit 0

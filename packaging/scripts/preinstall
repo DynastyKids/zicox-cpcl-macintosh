@@ -1,0 +1,15 @@
+#!/bin/bash
+# Runs as root before the payload is installed: stop the Bluetooth relay so its app can be replaced.
+set -u
+
+CONSOLE_USER=$(stat -f %Su /dev/console)
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ]; then
+  launchctl bootout "gui/$(id -u "$CONSOLE_USER")/com.zicox.btrelay" 2>/dev/null || true
+fi
+# An earlier version used a LaunchDaemon on /dev/cu.CC4*, which does not connect on current macOS.
+launchctl bootout system/com.zicox.btrelay 2>/dev/null || true
+rm -f /Library/LaunchDaemons/com.zicox.btrelay.plist
+
+# Installer merges bundles; remove the old app so no stale files remain in it.
+rm -rf /Library/Printers/Zicox/ZicoxBluetooth.app
+exit 0
