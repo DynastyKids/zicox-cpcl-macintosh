@@ -22,6 +22,7 @@
   NSString *_defaultSize;                 /* PPD keyword */
   NSArray<NSDictionary *> *_sizes;        /* all sizes: key, text, w, h, roll, user */
   NSArray<NSDictionary *> *_userSizes;    /* the user's sizes, in order */
+  int _maxWidth;                          /* widest paper (mm) of all the queues' printers */
 
   NSTextField *_queuesLabel, *_status, *_widthField, *_heightField;
   NSArray<NSButton *> *_mediaButtons;
@@ -179,7 +180,14 @@ static NSTextField *mmField(id target, SEL action)
   NSMutableArray *sizes = [NSMutableArray array], *user = [NSMutableArray array];
   _media = @"Continuous";
   _defaultSize = nil;
+  _maxWidth = 0;
   zc_ppd p;
+  for (int i = 0; i < nq; i++)
+    if (zc_queue_load(names[i], &p) == 0) {
+      _maxWidth = MAX(_maxWidth, zc_ppd_max_width(&p));
+      zc_ppd_free(&p);
+    }
+  if (_maxWidth == 0) _maxWidth = ZC_MAX_W;
   if (nq > 0 && zc_queue_load(names[0], &p) == 0) {
     char v[96];
     if (zc_ppd_get_default(&p, "zcMediaTracking", v, sizeof(v)) == 0) _media = @(v);
@@ -353,11 +361,11 @@ static NSTextField *mmField(id target, SEL action)
     all[i].h = [_sizes[i][@"h"] intValue];
   }
   char err[256];
-  int r = zc_check_new_size(all, n, w, h, roll, &dup, err, sizeof(err));
+  int r = zc_check_new_size(all, n, w, h, roll, _maxWidth, &dup, err, sizeof(err));
   free(all);
   switch (r) {
     case ZC_SIZE_BAD_WIDTH:
-      [self showStatus:[NSString stringWithFormat:L(@"The width must be %d to %d mm."), ZC_MIN_W, ZC_MAX_W] error:YES];
+      [self showStatus:[NSString stringWithFormat:L(@"The width must be %d to %d mm."), ZC_MIN_W, _maxWidth] error:YES];
       return;
     case ZC_SIZE_BAD_HEIGHT:
       [self showStatus:[NSString stringWithFormat:L(@"The height must be %d to %d mm."), ZC_MIN_H, ZC_MAX_H] error:YES];

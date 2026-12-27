@@ -287,7 +287,7 @@ static int cmd_paper(int argc, char **argv)
         bad = 2;
       } else if (!strcmp(sub, "add")) {
         char why[256];
-        if (zc_check_new_size(s, n, w, h, roll, NULL, why, sizeof(why))) { snprintf(err, sizeof(err), "cannot add %s: %s", arg, why); bad = 2; }
+        if (zc_check_new_size(s, n, w, h, roll, zc_ppd_max_width(&p), NULL, why, sizeof(why))) { snprintf(err, sizeof(err), "cannot add %s: %s", arg, why); bad = 2; }
         else if (m < ZC_MAX_SIZES) { memset(&u[m], 0, sizeof(u[m])); u[m].w = w; u[m].h = h; u[m].roll = roll; m++; }
       } else {
         int k = 0;
