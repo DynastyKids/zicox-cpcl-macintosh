@@ -16,6 +16,7 @@ fi
 launchctl bootout system/com.zicox.btrelay 2>/dev/null
 rm -f /Library/LaunchAgents/com.zicox.btrelay.plist /Library/LaunchDaemons/com.zicox.btrelay.plist
 rm -rf /Library/Printers/Zicox
+rm -rf /Library/PreferencePanes/ZicoxPaper.prefPane
 rm -f /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd
 rm -f /usr/local/bin/zicoxctl
 pkgutil --forget com.zicox.cc4.driver >/dev/null 2>&1  # receipt of the .pkg installer, if used

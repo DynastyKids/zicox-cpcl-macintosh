@@ -29,7 +29,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd; do
+for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd \
+         build/ZicoxPaper.prefPane/Contents/MacOS/ZicoxPaper; do
   [ -f "$f" ] || { echo "missing $f - run 'make' first" >&2; exit 1; }
 done
 
@@ -37,6 +38,7 @@ PREFIX=/Library/Printers/Zicox
 PPD_DIR=/Library/Printers/PPDs/Contents/Resources
 PPD="$PPD_DIR/Zicox_CC4.ppd"
 APP="$PREFIX/ZicoxBluetooth.app"
+PANE=/Library/PreferencePanes/ZicoxPaper.prefPane
 AGENT=/Library/LaunchAgents/com.zicox.btrelay.plist
 BT_PORT=9101   # must match packaging/com.zicox.btrelay.plist
 CTL_PORT=9102
@@ -50,15 +52,27 @@ install -o root -g wheel -m 644 ppd/Zicox_CC4.ppd "$PPD"
 rm -rf "$APP" "$PREFIX/bin"
 ditto build/ZicoxBluetooth.app "$APP"
 chown -R root:wheel "$APP"
-xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" 2>/dev/null || true
+rm -rf "$PANE"
+ditto build/ZicoxPaper.prefPane "$PANE"   # "Thermal Paper" in System Settings
+chown -R root:wheel "$PANE"
+xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" "$PANE" 2>/dev/null || true
 
-add_queue() { # name description location uri [extra lpadmin options...]
+add_queue() { # name description location uri [extra lpadmin options for a new queue...]
   echo "==> Queue $1 -> $4"
   local name="$1" desc="$2" loc="$3" uri="$4"
   shift 4
-  lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
-          -o printer-error-policy=retry-job -o printer-is-shared=false \
-          -o zcMediaTracking=Continuous "$@"
+  if [ -f "/etc/cups/ppd/$name.ppd" ]; then
+    # Existing queue: keep its defaults and the user's paper sizes (Thermal Paper pane).
+    local merged
+    merged=$(mktemp /tmp/zicox-XXXXXX)
+    build/zicoxctl paper merge "/etc/cups/ppd/$name.ppd" "$PPD" "$merged"
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$merged" -E
+    rm -f "$merged"
+  else
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
+            -o printer-error-policy=retry-job -o printer-is-shared=false \
+            -o zcMediaTracking=Continuous "$@"
+  fi
   cupsenable "$name" 2>/dev/null || true
   cupsaccept "$name" 2>/dev/null || true
 }

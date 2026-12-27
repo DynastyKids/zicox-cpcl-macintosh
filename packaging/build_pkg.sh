@@ -14,7 +14,8 @@ OUT=build/pkg
 ROOT=$OUT/root
 PKG=build/ZicoxCC4-$VERSION.pkg
 
-for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd; do
+for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl ppd/Zicox_CC4.ppd \
+         build/ZicoxPaper.prefPane/Contents/MacOS/ZicoxPaper; do
   [ -f "$f" ] || { echo "missing $f - run 'make' first" >&2; exit 1; }
 done
 
@@ -23,15 +24,18 @@ mkdir -p "$OUT"
 
 # Payload, laid out as it is installed (relative to /).
 Z=$ROOT/Library/Printers/Zicox
-install -d "$Z/Filter" "$Z/bin" "$ROOT/Library/Printers/PPDs/Contents/Resources" "$ROOT/Library/LaunchAgents"
+install -d "$Z/Filter" "$Z/bin" "$ROOT/Library/Printers/PPDs/Contents/Resources" "$ROOT/Library/LaunchAgents" \
+           "$ROOT/Library/PreferencePanes"
 install -m 755 build/rastertozicox "$Z/Filter/rastertozicox"
 install -m 755 build/zicoxctl "$Z/bin/zicoxctl"
 install -m 755 uninstall.sh "$Z/uninstall.sh"
 install -m 644 ppd/Zicox_CC4.ppd "$ROOT/Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd"
 install -m 644 packaging/com.zicox.btrelay.plist "$ROOT/Library/LaunchAgents/com.zicox.btrelay.plist"
 ditto build/ZicoxBluetooth.app "$Z/ZicoxBluetooth.app"
+ditto build/ZicoxPaper.prefPane "$ROOT/Library/PreferencePanes/ZicoxPaper.prefPane"
 xattr -cr "$ROOT"
 codesign --verify --strict "$Z/ZicoxBluetooth.app"
+codesign --verify --strict "$ROOT/Library/PreferencePanes/ZicoxPaper.prefPane"
 
 # Always install the app at its fixed path (by default Installer follows a bundle that was moved),
 # and replace it even if the installed copy has a higher version.

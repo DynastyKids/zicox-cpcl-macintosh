@@ -24,7 +24,9 @@
  *   cupsInteger[4]  1 = GZIP-compress each page
  *   cupsInteger[5]  1 = rotate page 180 degrees
  *   cupsInteger[6]  1 = trim trailing blank rows (continuous media only)
- *   cupsInteger[7]  feed after print, in dots
+ *   cupsInteger[7]  feed after print, in dots (continuous media only: on gap/mark media
+ *                   FORM already stops at the next label, and an extra feed makes the
+ *                   printer eject a blank label)
  *   cupsInteger[8]  horizontal position: 0 left, 1 centred on the print head
  *   cupsInteger[9]  extra horizontal offset, in dots
  *   cupsInteger[10] 1 = width-only roll page size (set by PageSize): trim the blank tail
@@ -291,7 +293,7 @@ static void emit_page(const cups_page_header2_t *h, page_t *pg)
     case 3: buf_printf(&out, "BAR-SENSE\r\nFORM\r\n"); break;
     default: break;
   }
-  if (postfeed > 0) buf_printf(&out, "POSTFEED %u\r\n", postfeed);
+  if (postfeed > 0 && media == 0) buf_printf(&out, "POSTFEED %u\r\n", postfeed);
   buf_printf(&out, "PRINT\r\n");
 
   if (gzip) write_gzip_frame(&out);

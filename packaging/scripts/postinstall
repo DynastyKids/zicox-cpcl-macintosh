@@ -23,9 +23,18 @@ add_queue() { # name description location uri [extra lpadmin options...]
   local name="$1" desc="$2" loc="$3" uri="$4"
   shift 4
   if lpstat -v "$name" >/dev/null 2>&1; then
-    # Upgrade: refresh the PPD and keep the queue's URI and the user's defaults.
+    # Upgrade: install the new PPD with the queue's defaults and the user's own paper sizes
+    # (Thermal Paper pane / zicoxctl paper) carried over; lpadmin -P alone would reset them.
     echo "Zicox: updating queue $name"
-    lpadmin -p "$name" -P "$PPD" || echo "Zicox: could not update $name"
+    local merged
+    merged=$(mktemp /tmp/zicox-XXXXXX)
+    if [ -f "/etc/cups/ppd/$name.ppd" ] &&
+       "$PREFIX/bin/zicoxctl" paper merge "/etc/cups/ppd/$name.ppd" "$PPD" "$merged"; then
+      lpadmin -p "$name" -P "$merged" || echo "Zicox: could not update $name"
+    else
+      lpadmin -p "$name" -P "$PPD" || echo "Zicox: could not update $name"
+    fi
+    rm -f "$merged"
   else
     echo "Zicox: adding queue $name -> $uri"
     lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
