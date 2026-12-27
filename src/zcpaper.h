@@ -29,8 +29,8 @@
 #define ZC_PPD_DIR    "/etc/cups/ppd"
 #define ZC_LPADMIN    "/usr/sbin/lpadmin"
 #define ZC_ROLL_LEN   300   /* page length (mm) of roll sizes; must match tools/gen_ppd.py */
-#define ZC_MIN_W      20    /* size limits: those of the PPD's custom page size */
-#define ZC_MAX_W      104
+#define ZC_MIN_W      20    /* size limits: those of the PPD's custom page size; the widest */
+#define ZC_MAX_W      104   /* page is read from each PPD (zc_ppd_max_width), this is the fallback */
 #define ZC_MIN_H      10
 #define ZC_MAX_H      1000
 #define ZC_MAX_SIZES  256
@@ -224,17 +224,27 @@ static inline int zc_parse_size(const char *spec, int *w, int *h, int *roll)
   return n == 3 && (!strcmp(strchr(spec, c), "mm")) ? 0 : -1;
 }
 
+/* Widest page (mm) the printer of this PPD takes: the maximum of its custom page size width. */
+static inline int zc_ppd_max_width(const zc_ppd *p)
+{
+  long i = zc_ppd_find(p, "*ParamCustomPageSize Width:");
+  double lo = 0, hi = 0;
+  if (i < 0 || sscanf(p->v[i] + 27, " %*d points %lf %lf", &lo, &hi) != 2 || hi <= 0) return ZC_MAX_W;
+  return zc_pt_to_mm(hi);
+}
+
 enum { ZC_SIZE_OK, ZC_SIZE_BAD_WIDTH, ZC_SIZE_BAD_HEIGHT, ZC_SIZE_DUPLICATE };
 
 /*
- * Can a size w x h (or a roll of width w) be added? ZC_SIZE_OK if yes, else the reason, with an
- * English message in err and, for ZC_SIZE_DUPLICATE, the index of the existing size in *dup.
+ * Can a size w x h (or a roll of width w) be added, on paper at most max_w mm wide? ZC_SIZE_OK if
+ * yes, else the reason, with an English message in err and, for ZC_SIZE_DUPLICATE, the index of
+ * the existing size in *dup.
  */
-static inline int zc_check_new_size(const zc_size *all, int n, int w, int h, int roll, int *dup,
-                                    char *err, size_t errlen)
+static inline int zc_check_new_size(const zc_size *all, int n, int w, int h, int roll, int max_w,
+                                    int *dup, char *err, size_t errlen)
 {
-  if (w < ZC_MIN_W || w > ZC_MAX_W) {
-    snprintf(err, errlen, "width must be %d-%d mm", ZC_MIN_W, ZC_MAX_W);
+  if (w < ZC_MIN_W || w > max_w) {
+    snprintf(err, errlen, "width must be %d-%d mm", ZC_MIN_W, max_w);
     return ZC_SIZE_BAD_WIDTH;
   }
   if (roll) h = ZC_ROLL_LEN;
@@ -273,21 +283,25 @@ static inline void zc_insert_after(zc_ppd *p, const char *prefix, char **lines, 
 
 /*
  * Replace the user's sizes with u[0..n) (only w, h, roll are used), listed in that order before the
- * built-in sizes. If the default page size was a user size that is gone, the default becomes
- * Roll100mm (or the first size).
+ * built-in sizes. Sizes wider than this printer's paper are left out, so one list can be applied
+ * to the queues of printers of different widths. If the default page size was a user size that is
+ * gone, the default becomes Roll100mm (or the first size).
  */
 static inline void zc_ppd_set_user_sizes(zc_ppd *p, const zc_size *u, int n)
 {
   char def[96] = "";
   zc_ppd_get_default(p, "PageSize", def, sizeof(def));
+  int max_w = zc_ppd_max_width(p);
 
   for (size_t i = p->n; i-- > 0;) if (zc_is_size_line(p->v[i])) zc_ppd_remove(p, i);
 
   char **ps = calloc((size_t)n + 1, sizeof(char *)), **pr = calloc((size_t)n + 1, sizeof(char *));
   char **ia = calloc((size_t)n + 1, sizeof(char *)), **pd = calloc((size_t)n + 1, sizeof(char *));
   char **zh = calloc((size_t)n * 2 + 1, sizeof(char *));
+  int k = 0;  /* lines made */
   for (int i = 0; i < n; i++) {
     char key[64], en[96], zht[128], wp[32], hp[32], code[160];
+    if (u[i].w > max_w) continue;
     int h = u[i].roll ? ZC_ROLL_LEN : u[i].h;
     zc_user_key(u[i].w, h, u[i].roll, key, sizeof(key));
     if (u[i].roll) {
@@ -301,21 +315,22 @@ static inline void zc_ppd_set_user_sizes(zc_ppd *p, const zc_size *u, int n)
     zc_fmt_pt(h, hp, sizeof(hp));
     snprintf(code, sizeof(code), "\"<</PageSize[%s %s]/ImagingBBox null/cupsInteger10 %d>>setpagedevice\"",
              wp, hp, u[i].roll ? 1 : 0);
-    asprintf(&ps[i], "*PageSize %s/%s: %s", key, en, code);
-    asprintf(&pr[i], "*PageRegion %s/%s: %s", key, en, code);
-    asprintf(&ia[i], "*ImageableArea %s/%s: \"0 0 %s %s\"", key, en, wp, hp);
-    asprintf(&pd[i], "*PaperDimension %s/%s: \"%s %s\"", key, en, wp, hp);
-    asprintf(&zh[2 * i], "*zh_CN.PageSize %s/%s: \"\"", key, zht);
-    asprintf(&zh[2 * i + 1], "*zh_CN.PageRegion %s/%s: \"\"", key, zht);
+    asprintf(&ps[k], "*PageSize %s/%s: %s", key, en, code);
+    asprintf(&pr[k], "*PageRegion %s/%s: %s", key, en, code);
+    asprintf(&ia[k], "*ImageableArea %s/%s: \"0 0 %s %s\"", key, en, wp, hp);
+    asprintf(&pd[k], "*PaperDimension %s/%s: \"%s %s\"", key, en, wp, hp);
+    asprintf(&zh[2 * k], "*zh_CN.PageSize %s/%s: \"\"", key, zht);
+    asprintf(&zh[2 * k + 1], "*zh_CN.PageRegion %s/%s: \"\"", key, zht);
+    k++;
   }
-  zc_insert_after(p, "*DefaultPageSize:", ps, n);
-  zc_insert_after(p, "*DefaultPageRegion:", pr, n);
-  zc_insert_after(p, "*DefaultImageableArea:", ia, n);
-  zc_insert_after(p, "*DefaultPaperDimension:", pd, n);
+  zc_insert_after(p, "*DefaultPageSize:", ps, k);
+  zc_insert_after(p, "*DefaultPageRegion:", pr, k);
+  zc_insert_after(p, "*DefaultImageableArea:", ia, k);
+  zc_insert_after(p, "*DefaultPaperDimension:", pd, k);
   long z = zc_ppd_find(p, "*zh_CN.PageSize ");
   if (z < 0) z = zc_ppd_find(p, "*zh_CN.Translation PageSize/");
-  if (z >= 0) for (int i = 0; i < 2 * n; i++) zc_ppd_insert(p, (size_t)z + i, zh[i]);
-  for (int i = 0; i < n; i++) { free(ps[i]); free(pr[i]); free(ia[i]); free(pd[i]); free(zh[2 * i]); free(zh[2 * i + 1]); }
+  if (z >= 0) for (int i = 0; i < 2 * k; i++) zc_ppd_insert(p, (size_t)z + i, zh[i]);
+  for (int i = 0; i < k; i++) { free(ps[i]); free(pr[i]); free(ia[i]); free(pd[i]); free(zh[2 * i]); free(zh[2 * i + 1]); }
   free(ps); free(pr); free(ia); free(pd); free(zh);
 
   if (def[0] && !zc_ppd_has_choice(p, "PageSize", def)) {
