@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 13px -apple-system, "PingFang SC", sans-serif; line-height: 1.5; }
+  h2 { font-size: 15px; margin: 0 0 6px; }
+  ul { padding-left: 18px; margin: 4px 0 14px; }
+  pre { font: 11px Menlo, monospace; background: #f2f2f2; padding: 6px 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h2>安装完成</h2>
+<ul>
+  <li>如果 macOS 询问“Zicox CC4 蓝牙打印”是否可以使用蓝牙，请点击<b>允许</b>。</li>
+  <li>打印时选择“Zicox CC4 (Bluetooth)”或“Zicox CC4 (USB)”。默认纸张为 100mm 连续纸；标签纸请在打印对话框中把“纸张定位”设为“标签间隙”。</li>
+  <li>安装时 USB 打印机未连接的话，连接并开机后在终端运行：<pre>sudo lpadmin -p Zicox_CC4_USB -E -v "$(lpinfo -v | awk '/usb:\/\/Zicox\/CC4/{print $2;exit}')" -P /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd</pre></li>
+  <li>Wi-Fi 打印（把 IP 换成打印机的地址）：<pre>sudo lpadmin -p Zicox_CC4_WiFi -E -v socket://192.168.1.50:9100 -P /Library/Printers/PPDs/Contents/Resources/Zicox_CC4.ppd -o zcCompress=On</pre></li>
+  <li>卸载：<pre>sudo /Library/Printers/Zicox/uninstall.sh</pre></li>
+</ul>
+
+<h2>Installation complete</h2>
+<ul>
+  <li>If macOS asks whether "Zicox CC4 蓝牙打印" may use Bluetooth, click <b>Allow</b>.</li>
+  <li>Print to "Zicox CC4 (Bluetooth)" or "Zicox CC4 (USB)". The default paper is a 100 mm continuous roll; for die-cut labels, set "Media Tracking" to "Label Gap" in the print dialog.</li>
+  <li>If the USB printer was not connected during installation, connect it, switch it on and run the first command above in Terminal.</li>
+  <li>For Wi-Fi, run the second command above with the printer's IP address.</li>
+  <li>To uninstall: <code>sudo /Library/Printers/Zicox/uninstall.sh</code></li>
+</ul>
+</body>
+</html>

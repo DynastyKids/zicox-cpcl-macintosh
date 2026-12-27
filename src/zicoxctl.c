@@ -25,9 +25,20 @@
  *        -m gap|cont   media (default cont)
  *        -e enc        text encoding sent to the printer (default GBK; or UTF-8)
  *        TEXT lines are separated by "\n" or given as several arguments; "-" reads stdin.
+ *
+ * Paper settings of the print queues (no printer connection; the same settings as the
+ * Thermal Paper pane in System Settings). They apply to every Zicox queue, or with
+ * -q to one queue only:
+ *   paper [-q queue] [list]                    show paper type, default size and sizes
+ *   paper [-q queue] media cont|gap|mark-left|mark-right   default paper type
+ *   paper [-q queue] default SIZE              default page size (keyword, 40x28 or roll40)
+ *   paper [-q queue] add WxH | rollW           add a size, e.g. 40x28 or roll40
+ *   paper [-q queue] remove WxH | rollW        remove a size you added
+ *   paper merge OLD.ppd NEW.ppd OUT.ppd        carry sizes and defaults into a new PPD (installer)
  */
 
 #include "zcio.h"
+#include "zcpaper.h"
 
 #include <iconv.h>
 
@@ -169,7 +180,7 @@ static int cmd_text(int fd, int argc, char **argv)
   char pos[64];
   int pl = snprintf(pos, sizeof(pos), " %d %d %d\r\n", size, x, y);
 
-  const char *tail = !strcmp(media, "gap") ? "ENDML\r\nGAP-SENSE\r\nFORM\r\nPOSTFEED 24\r\nPRINT\r\n" : "ENDML\r\nPOSTFEED 24\r\nPRINT\r\n";
+  const char *tail = !strcmp(media, "gap") ? "ENDML\r\nGAP-SENSE\r\nFORM\r\nPRINT\r\n" : "ENDML\r\nPOSTFEED 24\r\nPRINT\r\n";
 
   int rc = 0;
   rc |= send_bytes(fd, head, (size_t)hl);
@@ -187,7 +198,121 @@ static int cmd_text(int fd, int argc, char **argv)
 static void usage(void)
 {
   fputs("Usage: zicoxctl [-m model] [-d device] [-n host[:port]] status|sn|selftest|feed [gap|mark]|send FILE|text [opts] TEXT...\n"
+        "       zicoxctl paper [-q queue] [list | media cont|gap|mark-left|mark-right | default SIZE |\n"
+        "                                  add WxH|rollW | remove WxH|rollW]\n"
         "See README.md for the options of each command.\n", stderr);
+}
+
+static void paper_list(const char *queue, const zc_ppd *p)
+{
+  char media[64] = "?", def[96] = "?";
+  zc_ppd_get_default(p, "zcMediaTracking", media, sizeof(media));
+  zc_ppd_get_default(p, "PageSize", def, sizeof(def));
+  zc_size s[ZC_MAX_SIZES];
+  int n = zc_ppd_sizes(p, s, ZC_MAX_SIZES);
+  const char *mname = media;
+  for (int i = 0; i < 4; i++) if (!strcmp(media, zc_media_names[i][0])) mname = zc_media_names[i][1];
+  printf("%s\n  paper type:   %s\n  default size: %s\n  sizes:", queue, mname, def);
+  for (int i = 0; i < n; i++)
+    printf("%s%s%s%s", i % 8 ? " " : "\n    ", s[i].key, s[i].user ? "*" : "", strcmp(s[i].key, def) ? "" : "(default)");
+  printf("\n");
+}
+
+/* Size keyword in p named by spec: a keyword (Roll100mm, Usr40x28mm), WxH or rollW. */
+static int paper_find(const zc_ppd *p, const char *spec, zc_size *out)
+{
+  zc_size s[ZC_MAX_SIZES];
+  int n = zc_ppd_sizes(p, s, ZC_MAX_SIZES), w, h, roll;
+  for (int i = 0; i < n; i++) if (!strcmp(s[i].key, spec)) { *out = s[i]; return 0; }
+  if (zc_parse_size(spec, &w, &h, &roll)) return -1;
+  for (int i = 0; i < n; i++)  /* prefer the user's own size, then a built-in one */
+    if (s[i].user && s[i].w == w && s[i].h == h && s[i].roll == roll) { *out = s[i]; return 0; }
+  for (int i = 0; i < n; i++)
+    if (s[i].w == w && s[i].h == h && s[i].roll == roll) { *out = s[i]; return 0; }
+  return -1;
+}
+
+static int cmd_paper(int argc, char **argv)
+{
+  int i = 1;
+  const char *only = NULL;
+  if (i + 1 < argc && !strcmp(argv[i], "-q")) { only = argv[i + 1]; i += 2; }
+  const char *sub = i < argc ? argv[i++] : "list";
+  const char *arg = i < argc ? argv[i] : NULL;
+
+  if (!strcmp(sub, "merge")) {
+    if (argc - i != 3) { usage(); return 2; }
+    zc_ppd old, neu;
+    if (zc_ppd_load(&old, argv[i])) { fprintf(stderr, "zicoxctl: %s: %s\n", argv[i], strerror(errno)); return 1; }
+    if (zc_ppd_load(&neu, argv[i + 1])) { fprintf(stderr, "zicoxctl: %s: %s\n", argv[i + 1], strerror(errno)); return 1; }
+    zc_ppd_merge(&old, &neu);
+    if (zc_ppd_write(&neu, argv[i + 2])) { fprintf(stderr, "zicoxctl: %s: %s\n", argv[i + 2], strerror(errno)); return 1; }
+    return 0;
+  }
+
+  int is_list = !strcmp(sub, "list");
+  if (!is_list && !arg) { usage(); return 2; }
+  if (!is_list && strcmp(sub, "media") && strcmp(sub, "default") && strcmp(sub, "add") && strcmp(sub, "remove")) {
+    usage();
+    return 2;
+  }
+
+  char queues[ZC_MAX_QUEUES][128];
+  int nq;
+  if (only) { snprintf(queues[0], sizeof(queues[0]), "%s", only); nq = 1; }
+  else nq = zc_queues(queues, ZC_MAX_QUEUES);
+  if (nq == 0) { fprintf(stderr, "zicoxctl: no Zicox print queue found (install the driver first)\n"); return 1; }
+
+  int rc = 0;
+  for (int q = 0; q < nq; q++) {
+    zc_ppd p;
+    if (zc_queue_load(queues[q], &p)) {
+      fprintf(stderr, "zicoxctl: no PPD for queue %s: %s\n", queues[q], strerror(errno));
+      rc = 1;
+      continue;
+    }
+    char err[600] = "";
+    int bad = 0;
+    if (is_list) {
+      paper_list(queues[q], &p);
+      zc_ppd_free(&p);
+      continue;
+    } else if (!strcmp(sub, "media")) {
+      const char *m = NULL;
+      for (int k = 0; k < 4; k++)
+        if (!strcasecmp(arg, zc_media_names[k][0]) || !strcasecmp(arg, zc_media_names[k][1])) m = zc_media_names[k][0];
+      if (!m || zc_ppd_set_default(&p, "zcMediaTracking", m)) { snprintf(err, sizeof(err), "unknown paper type %s", arg); bad = 2; }
+    } else if (!strcmp(sub, "default")) {
+      zc_size s;
+      if (paper_find(&p, arg, &s) || zc_ppd_set_page_default(&p, s.key)) {
+        snprintf(err, sizeof(err), "no size %s (see: zicoxctl paper list)", arg);
+        bad = 2;
+      }
+    } else {
+      zc_size s[ZC_MAX_SIZES], u[ZC_MAX_SIZES];
+      int n = zc_ppd_sizes(&p, s, ZC_MAX_SIZES), m = 0, w, h, roll;
+      for (int k = 0; k < n; k++) if (s[k].user) u[m++] = s[k];
+      if (zc_parse_size(arg, &w, &h, &roll)) {
+        snprintf(err, sizeof(err), "size must look like 40x28 or roll40, not %s", arg);
+        bad = 2;
+      } else if (!strcmp(sub, "add")) {
+        char why[256];
+        if (zc_check_new_size(s, n, w, h, roll, zc_ppd_max_width(&p), NULL, why, sizeof(why))) { snprintf(err, sizeof(err), "cannot add %s: %s", arg, why); bad = 2; }
+        else if (m < ZC_MAX_SIZES) { memset(&u[m], 0, sizeof(u[m])); u[m].w = w; u[m].h = h; u[m].roll = roll; m++; }
+      } else {
+        int k = 0;
+        while (k < m && !(u[k].w == w && u[k].roll == roll && (roll || u[k].h == h))) k++;
+        if (k == m) { snprintf(err, sizeof(err), "%s is not one of your sizes", arg); bad = 2; }
+        else { memmove(&u[k], &u[k + 1], (size_t)(m - k - 1) * sizeof(u[0])); m--; }
+      }
+      if (!bad) zc_ppd_set_user_sizes(&p, u, m);
+    }
+    if (!bad && zc_queue_save(queues[q], &p, err, sizeof(err))) bad = 1;
+    if (bad) { fprintf(stderr, "zicoxctl: %s: %s\n", queues[q], err); rc = rc ? rc : bad; }
+    else printf("%s: updated\n", queues[q]);
+    zc_ppd_free(&p);
+  }
+  return rc;
 }
 
 int main(int argc, char *argv[])
@@ -213,6 +338,7 @@ int main(int argc, char *argv[])
   const char *cmd = argv[i];
   int cargc = argc - i;
   char **cargv = argv + i;
+  if (!strcmp(cmd, "paper")) return cmd_paper(cargc, cargv);  /* no printer connection */
 
   if (!dev && !net) net = g_ctl;
   int fd = open_target(dev, net);

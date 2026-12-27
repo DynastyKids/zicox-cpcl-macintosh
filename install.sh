@@ -48,7 +48,8 @@ esac
 CTL_PORT=$((BT_PORT + 1))
 BT_NAME="${BT_NAME:-$MODEL}"
 
-for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl "ppd/Zicox_$MODEL.ppd"; do
+for f in build/rastertozicox build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay build/zicoxctl "ppd/Zicox_$MODEL.ppd" \
+         build/ZicoxPaper.prefPane/Contents/MacOS/ZicoxPaper; do
   [ -f "$f" ] || { echo "missing $f - run 'make' first" >&2; exit 1; }
 done
 
@@ -56,6 +57,7 @@ PREFIX=/Library/Printers/Zicox
 PPD_DIR=/Library/Printers/PPDs/Contents/Resources
 PPD="$PPD_DIR/Zicox_$MODEL.ppd"
 APP="$PREFIX/ZicoxBluetooth.app"
+PANE=/Library/PreferencePanes/ZicoxPaper.prefPane
 # The CC4 keeps the original agent name; other models get their own agent.
 if [ "$MODEL" = CC4 ]; then LABEL=com.zicox.btrelay; else LABEL="com.zicox.btrelay.$MODEL"; fi
 AGENT="/Library/LaunchAgents/$LABEL.plist"
@@ -64,6 +66,7 @@ LOG="/tmp/zicox-btrelay$([ "$MODEL" = CC4 ] || echo "-$MODEL").log"
 echo "==> Installing files for Zicox $MODEL"
 install -d -o root -g wheel -m 755 "$PREFIX/Filter" "$PPD_DIR" /usr/local/bin
 install -o root -g wheel -m 755 build/rastertozicox "$PREFIX/Filter/rastertozicox"
+rm -f /usr/local/bin/zicoxctl  # may be a link left by the .pkg installer
 install -o root -g wheel -m 755 build/zicoxctl /usr/local/bin/zicoxctl
 install -o root -g wheel -m 644 "ppd/Zicox_$MODEL.ppd" "$PPD"
 if ! cmp -s build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay "$APP/Contents/MacOS/zicox-btrelay" 2>/dev/null; then
@@ -71,15 +74,27 @@ if ! cmp -s build/ZicoxBluetooth.app/Contents/MacOS/zicox-btrelay "$APP/Contents
   ditto build/ZicoxBluetooth.app "$APP"
   chown -R root:wheel "$APP"
 fi
-xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" 2>/dev/null || true
+rm -rf "$PANE"
+ditto build/ZicoxPaper.prefPane "$PANE"   # "Thermal Paper" in System Settings
+chown -R root:wheel "$PANE"
+xattr -dr com.apple.quarantine "$PREFIX" /usr/local/bin/zicoxctl "$PPD" "$PANE" 2>/dev/null || true
 
-add_queue() { # name description location uri [extra lpadmin options...]
+add_queue() { # name description location uri [extra lpadmin options for a new queue...]
   echo "==> Queue $1 -> $4"
   local name="$1" desc="$2" loc="$3" uri="$4"
   shift 4
-  lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
-          -o printer-error-policy=retry-job -o printer-is-shared=false \
-          -o zcMediaTracking=Continuous "$@"
+  if [ -f "/etc/cups/ppd/$name.ppd" ]; then
+    # Existing queue: keep its defaults and the user's paper sizes (Thermal Paper pane).
+    local merged
+    merged=$(mktemp /tmp/zicox-XXXXXX)
+    build/zicoxctl paper merge "/etc/cups/ppd/$name.ppd" "$PPD" "$merged"
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$merged" -E
+    rm -f "$merged"
+  else
+    lpadmin -p "$name" -D "$desc" -L "$loc" -v "$uri" -P "$PPD" -E \
+            -o printer-error-policy=retry-job -o printer-is-shared=false \
+            -o zcMediaTracking=Continuous "$@"
+  fi
   cupsenable "$name" 2>/dev/null || true
   cupsaccept "$name" 2>/dev/null || true
 }
@@ -125,7 +140,6 @@ if [ "$DO_BT" = 1 ]; then
 </plist>
 PLIST
   chown root:wheel "$AGENT"
-  chmod 644 "$AGENT"
 
   CONSOLE_USER=$(stat -f %Su /dev/console)
   if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != root ]; then

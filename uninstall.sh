@@ -22,5 +22,7 @@ done
 launchctl bootout system/com.zicox.btrelay 2>/dev/null
 rm -f /Library/LaunchDaemons/com.zicox.btrelay.plist
 rm -rf /Library/Printers/Zicox
+rm -rf /Library/PreferencePanes/ZicoxPaper.prefPane
 rm -f /usr/local/bin/zicoxctl
+pkgutil --forget com.zicox.cc4.driver >/dev/null 2>&1  # receipt of the .pkg installer, if used
 echo "Zicox driver removed."

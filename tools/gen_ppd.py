@@ -9,36 +9,46 @@ import sys
 FILTER = "/Library/Printers/Zicox/Filter/rastertozicox"
 DPI = 203
 
-ROLL_LEN = 200  # page length (mm) for width-only roll sizes; blank top/bottom are trimmed automatically
+ROLL_LEN = 300  # page length (mm) for width-only roll sizes; the blank tail is trimmed automatically.
+# Must differ from every fixed height, or CUPS merges the roll with the fixed size of the same dimensions.
 INCH = {50: "2", 75: "3", 100: "4", 150: "6"}  # nominal inch marks (50 mm = 2 in, ...)
+
+
+def grid(widths, heights, exclude=()):
+    """Fixed sizes widths x heights, marked in inches where both sides are whole inches."""
+    return [(w, h, True) if w in INCH and h in INCH else (w, h)
+            for w in widths for h in heights if (w, h) not in exclude]
+
 
 # Per-model settings. Width = across the print head. Only CC4 has been tested on a real printer;
 # head and paper widths of the other models are typical values for their class, not vendor data.
 #   head_mm   printable width of the print head (8 dots/mm)
 #   paper_mm  widest paper the printer takes (paper wider than the head is assumed centred on it)
-#   special   special sizes listed first: (w, h) or (w, h, True) to add the inch mark
+#   special   fixed sizes listed first: (w, h) or (w, h, True) to add the inch mark
 #   rolls     widths (mm) of the width-only continuous sizes
 #   default   default page size keyword
+# 50x25, 50x30 and 50x80 mm are not built in; users add such sizes themselves (Thermal Paper pane,
+# zicoxctl paper add).
+# 4-inch: 40x30 mm, then widths 50-100 mm in 10 mm steps x heights 25-200 mm in 25 mm steps.
+SIZES_4IN = [(40, 30)] + grid(range(50, 101, 10), range(25, 201, 25), exclude={(50, 25)})
 MODELS = {
     "CC4": dict(
         desc="4-inch", head_mm=104, paper_mm=104,
-        special=[(50, 25), (50, 30), (50, 80), (50, 100, True), (100, 50, True), (100, 100, True), (100, 150, True)],
-        rolls=list(range(50, 101, 5)), default="Roll100mm"),
+        special=SIZES_4IN, rolls=list(range(40, 101, 5)), default="Roll100mm"),
     "HDT334": dict(
         desc="4-inch", head_mm=104, paper_mm=104,
-        special=[(50, 25), (50, 30), (50, 80), (50, 100, True), (100, 50, True), (100, 100, True), (100, 150, True)],
-        rolls=list(range(50, 101, 5)), default="Roll100mm"),
+        special=SIZES_4IN, rolls=list(range(40, 101, 5)), default="Roll100mm"),
     "CC3": dict(
         desc="3-inch", head_mm=72, paper_mm=80,
-        special=[(50, 25), (50, 30), (50, 80), (50, 100, True), (75, 50, True), (75, 75, True), (75, 100, True)],
-        rolls=list(range(50, 81, 5)), default="Roll75mm"),
+        special=[(40, 30), (50, 100, True), (75, 50, True), (75, 75, True), (75, 100, True)],
+        rolls=list(range(40, 81, 5)), default="Roll75mm"),
     "M35": dict(
         desc="3-inch", head_mm=72, paper_mm=80,
-        special=[(50, 25), (50, 30), (50, 80), (50, 100, True), (75, 50, True), (75, 75, True), (75, 100, True)],
-        rolls=list(range(50, 81, 5)), default="Roll75mm"),
+        special=[(40, 30), (50, 100, True), (75, 50, True), (75, 75, True), (75, 100, True)],
+        rolls=list(range(40, 81, 5)), default="Roll75mm"),
     "CC2": dict(
         desc="2-inch", head_mm=48, paper_mm=58,
-        special=[(40, 30), (50, 25), (50, 30), (50, 40), (50, 50), (50, 80), (50, 100, True)],
+        special=[(40, 30), (50, 40), (50, 50), (50, 100, True)],
         rolls=list(range(30, 56, 5)) + [58], default="Roll50mm"),
 }
 
